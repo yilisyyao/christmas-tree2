@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>森绿微风粒子圣诞树</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #050f0a; /* 极深墨绿黑色背景 */
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            /* 防止手机上的触摸高亮 */
+            -webkit-tap-highlight-color: transparent;
+        }
+        canvas {
+            display: block;
+            /* 确保 canvas 不会因为行高产生额外间隙 */
+            vertical-align: bottom;
+        }
+        .ui-layer {
+            position: absolute;
+            bottom: 30px;
+            left: 0;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            z-index: 10;
+        }
+        /* 音乐按钮样式 */
+        .music-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 20;
+            pointer-events: auto;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(5px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #a8e6a8;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        .music-btn:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: scale(1.05);
+        }
+        .music-icon {
+            animation: spin 3s linear infinite;
+            display: none; /* 默认不转动，播放时显示 */
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 音乐控制按钮 -->
+    <button id="musicToggle" class="music-btn">
+        <span id="musicIcon">🔇</span> 
+        <span id="musicText">Play Music</span>
+    </button>
+
+    <!-- 背景音乐：使用维基百科的公共领域资源 We Wish You a Merry Christmas -->
+    <audio id="bgm" loop>
+        <source src="https://upload.wikimedia.org/wikipedia/commons/e/e6/We_Wish_You_a_Merry_Christmas.ogg" type="audio/ogg">
+        Your browser does not support the audio element.
+    </audio>
+
+    <div class="ui-layer">
+        <p class="text-green-200 text-opacity-60 text-sm font-light tracking-[0.2em] uppercase">
+            Merry Christmas
+        </p>
+    </div>
+
+    <canvas id="treeCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('treeCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- 音乐控制逻辑 ---
+        const musicBtn = document.getElementById('musicToggle');
+        const bgm = document.getElementById('bgm');
+        const musicIcon = document.getElementById('musicIcon');
+        const musicText = document.getElementById('musicText');
+        let isPlaying = false;
+
+        musicBtn.addEventListener('click', () => {
+            if (isPlaying) {
+                bgm.pause();
+                musicIcon.textContent = "🔇";
+                musicText.textContent = "Play Music";
+                isPlaying = false;
+            } else {
+                bgm.play().then(() => {
+                    musicIcon.textContent = "🎵";
+                    musicText.textContent = "Playing...";
+                    isPlaying = true;
+                }).catch(e => {
+                    console.log("Audio play failed:", e);
+                });
+            }
+        });
+
+        // 尝试自动播放（大部分浏览器会拦截，所以失败也不报错）
+        // 用户第一次点击屏幕任意位置时也可以触发播放
+        document.body.addEventListener('click', function() {
+            if (!isPlaying) {
+                bgm.play().then(() => {
+                    musicIcon.textContent = "🎵";
+                    musicText.textContent = "Playing...";
+                    isPlaying = true;
+                }).catch(() => {});
+            }
+        }, { once: true }); // 只执行一次
+
+
+        let width, height;
+        let particles = [];
+        
+        // 森绿色系调色板：从深松绿到嫩叶绿
+        const colors = [
+            '#0f3d0f', // 深森林绿
+            '#1e591e', // 松绿
+            '#2d7a3d', // 经典绿
+            '#4ca64c', // 草绿
+            '#8fbc8f', // 灰绿高光
+            '#a8e6a8', // 嫩绿亮部
+            '#c2f0c2'  // 极亮反光
+        ];
+
+        // --- 核心修改：分辨率自适应函数 ---
+        function resize() {
+            // 获取设备的像素比 (普通屏幕是1，Retina屏是2或3)
+            const dpr = window.devicePixelRatio || 1;
+            
+            // 获取浏览器窗口的逻辑宽高
+            width = window.innerWidth;
+            height = window.innerHeight;
+
+            // 设置 Canvas 的【物理像素】大小 (比如手机宽375，dpr=2，则物理宽750)
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+
+            // 设置 Canvas 的【CSS 样式】大小 (保持逻辑大小，适配布局)
+            canvas.style.width = width + "px";
+            canvas.style.height = height + "px";
+
+            // 缩放绘图上下文
+            // 这样我们在写代码时还可以像以前一样用 (0 ~ width) 的坐标，
+            // 但 Canvas 会自动画得更清晰。
+            ctx.scale(dpr, dpr);
+        }
+
+        // 监听窗口大小变化
+        window.addEventListener('resize', () => {
+            resize();
+            // 重新初始化粒子，确保它们分布在新的屏幕范围内
+            // 如果不想重置粒子位置，可以注释掉下面这行，但可能导致横竖屏切换时树的位置不对
+            init(); 
+        });
+        
+        // 初始化调用一次
+        resize();
+
+        // 3D 投影参数
+        const perspective = 800; 
+        
+        class Particle {
+            constructor() {
+                this.init();
+            }
+
+            init() {
+                // 定义树的层数结构 (这里定义5层)
+                const layers = 5;
+                const layerIndex = Math.floor(Math.pow(Math.random(), 0.8) * layers);
+                
+                // 树的总高度约为 height * 0.7
+                const treeHeight = Math.min(width, height) * 0.7;
+                const layerHeight = treeHeight / layers;
+                
+                // 每一层的起始 Y (从顶部到底部)
+                const startY = -treeHeight / 2 + layerIndex * layerHeight * 0.9;
+                
+                // 粒子在该层内的相对位置 (0 ~ 1)
+                const layerProgress = Math.random();
+                
+                // 粒子的实际 3D 坐标
+                this.y = startY + layerProgress * layerHeight;
+
+                // 计算当前高度对应的树冠半径
+                const normalizedY = (this.y + treeHeight/2) / treeHeight;
+                const maxRadius = (normalizedY * 200 + layerIndex * 15) * (Math.min(width, height) / 800);
+                
+                // 角度
+                const angle = Math.random() * Math.PI * 2;
+                
+                // 半径分布
+                let r = maxRadius * Math.pow(Math.random(), 0.3);
+                if (Math.random() > 0.8) r = maxRadius;
+
+                this.x = Math.cos(angle) * r;
+                this.z = Math.sin(angle) * r; 
+
+                // 保存原始坐标用于动画计算
+                this.baseX = this.x;
+                this.baseY = this.y;
+                this.baseZ = this.z;
+
+                // 物理属性
+                this.sizeBase = Math.random() * 2.5 + 0.5;
+                this.color = colors[Math.floor(Math.random() * colors.length)];
+                this.alpha = Math.random() * 0.6 + 0.4;
+                
+                this.offset = Math.random() * 100;
+                
+                // 顶部装饰
+                if (layerIndex === 0 && Math.random() > 0.9) {
+                    this.color = '#ffeb3b'; 
+                    this.sizeBase += 1;
+                }
+            }
+
+            draw(ctx, time, wind) {
+                // 1. 应用风力动画
+                const heightFactor = Math.max(0, (350 - this.baseY) / 700);
+                const sway = Math.sin(time * 1.5 + this.baseY * 0.01 + this.offset) * wind * Math.pow(heightFactor, 2.5);
+                
+                const rotateSpeed = time * 0.2;
+                let rx = this.baseX * Math.cos(rotateSpeed) - this.baseZ * Math.sin(rotateSpeed);
+                let rz = this.baseX * Math.sin(rotateSpeed) + this.baseZ * Math.cos(rotateSpeed);
+
+                rx += sway;
+
+                // 2. 3D 透视投影
+                const scale = perspective / (perspective + rz + 400); 
+                
+                const screenX = width / 2 + rx * scale;
+                const screenY = height / 2 + this.baseY * scale;
+
+                // 3. 绘制
+                ctx.beginPath();
+                const size = this.sizeBase * scale;
+                ctx.arc(screenX, screenY, size, 0, Math.PI * 2);
+                
+                const depthAlpha = this.alpha * (scale * 0.8);
+                
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = Math.max(0, Math.min(1, depthAlpha));
+                ctx.fill();
+            }
+        }
+
+        // 初始化
+        function init() {
+            particles = [];
+            // 创建 4000 个粒子
+            for (let i = 0; i < 4000; i++) {
+                particles.push(new Particle());
+            }
+        }
+
+        init();
+
+        let time = 0;
+        function animate() {
+            // 清空画布 (使用逻辑宽高)
+            ctx.clearRect(0, 0, width, height);
+            
+            ctx.globalCompositeOperation = "lighter";
+
+            time += 0.01;
+            const wind = 40 + Math.sin(time * 0.5) * 30;
+
+            particles.forEach(p => {
+                p.draw(ctx, time, wind);
+            });
+            
+            ctx.globalCompositeOperation = "source-over";
+
+            requestAnimationFrame(animate);
+        }
+
+        animate();
+        
+        // 点击刷新 (这里修改一下，不要和点击播放音乐冲突太厉害)
+        // 实际上点击画布任意位置也会触发 music play logic (如果还没播放)
+        canvas.addEventListener('click', init);
+
+    </script>
+</body>
+</html>
